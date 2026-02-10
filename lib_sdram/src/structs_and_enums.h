@@ -5,6 +5,11 @@
 
 #define SDRAM_MAX_CMD_BUFFER 8
 
+#ifndef __XC__
+#define movable
+#define unsafe
+#endif
+
 typedef struct {
     unsigned address;
     unsigned word_count;
@@ -26,5 +31,10 @@ typedef enum {
     SDRAM_CMD_WRITE,
     SDRAM_CMD_SHUTDOWN
 } e_command;
+
+#ifndef __XC__
+#undef movable
+#undef unsafe
+#endif
 
 #endif /* STRUCTS_AND_ENUMS_H_ */

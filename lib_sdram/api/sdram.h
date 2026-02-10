@@ -5,6 +5,7 @@
 #include <platform.h>
 #include "structs_and_enums.h"
 
+#ifdef __XC__
 /**
  * The actual SDRAM server providing a software interface plus services to access the SDRAM.
  * This provides the software interface to the physical SDRAM. It provides services including:
@@ -112,5 +113,34 @@ int sdram_read    (streaming chanend c_sdram_server, s_sdram_state &state, unsig
  *  \return                  None.
  **/
 void sdram_shutdown(streaming chanend c_sdram_server);
+
+#else
+#include <xcore/channel_streaming.h>
+#include <xcore/port.h>
+#include <xcore/clock.h>
+void sdram_server_c(chanend_t c_client[],
+        const unsigned client_count,
+        port_t dq_ah,
+        port_t cas,
+        port_t ras,
+        port_t we,
+        port_t clk,
+        xclock_t cb,
+        const unsigned cas_latency,
+        const unsigned row_words,
+        const unsigned col_bits,
+        const unsigned col_address_bits,
+        const unsigned row_address_bits,
+        const unsigned bank_address_bits,
+        const unsigned refresh_ms,
+        const unsigned refresh_cycles,
+        const unsigned clock_divider);
+
+void sdram_init_state_c(chanend_t c_sdram_server, s_sdram_state *sdram_state);
+void sdram_complete_c(chanend_t c_sdram_server, s_sdram_state *state, unsigned ** buffer);
+int sdram_write_c   (chanend_t c_sdram_server, s_sdram_state *state, unsigned address, unsigned word_count, unsigned * buffer);
+int sdram_read_c    (chanend_t c_sdram_server, s_sdram_state *state, unsigned address, unsigned word_count, unsigned * buffer);
+void sdram_shutdown_c(chanend_t c_sdram_server);
+#endif //__XC__
 
 #endif /* SDRAM_H_ */
