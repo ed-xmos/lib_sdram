@@ -14,6 +14,11 @@ typedef struct {
     unsigned address;
     unsigned word_count;
     unsigned * movable buffer;
+#ifndef __XC__
+    // Padding to match XC struct size (XC movable pointers include metadata)
+    // XC: 5 words (20 bytes), C without padding: 3 words (12 bytes)
+    unsigned _padding[2];
+#endif
 } sdram_cmd;
 
 /*

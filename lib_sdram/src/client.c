@@ -31,11 +31,13 @@ static int send_cmd_c(chanend_t c_sdram_server, s_sdram_state *state, unsigned a
     unsigned index = (state->head + state->pending_cmds)%SDRAM_MAX_CMD_BUFFER;
 
     sdram_cmd * c = state->cmd[index];
-    printf("ptr c: %p, idx:%u\n", c, index);
+    // printf("client cmd: %s, ptr c: %p, idx:%u, buffer: %p, address: %u, word_count: %u\n", cmd == SDRAM_CMD_READ ? "READ" : "WRITE", c, index, buffer, address, word_count);
     c->address = address;
     c->word_count = word_count;
     c->buffer = buffer;
+    
     s_chan_out_byte(c_sdram_server, (char)cmd);
+
     state->pending_cmds++;
     return 0;
 }

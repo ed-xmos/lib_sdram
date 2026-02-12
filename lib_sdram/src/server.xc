@@ -266,8 +266,7 @@ static inline void read_impl(unsigned row, unsigned col, unsigned bank,
     //Work out first and second 16b commands (lower word first) -  ACT followed by READ (no precharge)
     unsigned rowcol =  row | (bank<<BANK_SHIFT) | bank<<(BANK_SHIFT+16) | (col << 16);
 
-    //printf("Read buffer pointer=%p\trow_words=%x\tword_count=%x\n",buffer, row_words, word_count);
-
+    // printf("Read buffer pointer=%p\trow_words=%x\tword_count=%x\n",buffer, row_words, word_count);
 
     unsigned t = partout_timestamped(ras, 1, CTRL_RAS_NOP);
     t += READ_SETUP_LATENCY;
@@ -298,6 +297,8 @@ static void read(unsigned start_row, unsigned start_col,
   unsigned words_to_end_of_line;
   unsigned current_col = start_col, current_row = start_row;
   unsigned remaining_words = word_count;
+
+  // printf("readfn buffer: %p\n", buffer);
 
   while (1) {
     unsigned col_count = (1<<col_address_bits);
@@ -334,6 +335,9 @@ static void write(unsigned start_row, unsigned start_col,
   unsigned words_to_end_of_line;
   unsigned current_col = start_col, current_row = start_row;
   unsigned remaining_words = word_count;
+
+  // printf("writefn buffer: %p\n", buffer);
+
 
   while (1) {
     unsigned col_count = (1<<col_address_bits);
@@ -383,7 +387,7 @@ static int handle_command(e_command cmd_type, sdram_cmd &cmd,
     unsigned col = addr_to_col(cmd.address, row_words);
     unsigned bank = addr_to_bank(cmd.address, col_address_bits, row_address_bits, bank_address_bits);
 
-    //printf("addr=0x%x\trow=0x%x\tcol=0x%x\tbank=0x%x\n", cmd.address, row, col, bank);
+    // printf("server handle_command addr=0x%x, row=0x%x, col=0x%x, bank=0x%x, buffer=0x%x\n", cmd.address, row, col, bank, cmd.buffer);
 
     switch (cmd_type) {
     case SDRAM_CMD_READ: {
