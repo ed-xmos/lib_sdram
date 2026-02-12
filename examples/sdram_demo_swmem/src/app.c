@@ -1,20 +1,63 @@
 #include <platform.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <xcore/interrupt_wrappers.h>
+#include "xcore_device_memory.h"
 #include "sdram.h"
+
+#define SW_MEM_BASE_ADDR      0x40000000
 
 // 256Mb SDRAM = 32MB = 8,388,608 words (8M words)
 #define SDRAM_SIZE_WORDS (8 * 1024 * 1024)  // 0x800000 words
 #define BUF_WORDS (1024)  // 1KB buffer for transfers
 
-void application(chanend_t c_server) {
-  unsigned read_buffer[BUF_WORDS];
-  unsigned write_buffer[BUF_WORDS];
-  unsigned * read_buffer_pointer;
-  unsigned * write_buffer_pointer;
+typedef struct {
+  chanend_t c_server;
+  s_sdram_state *sdram_state; 
+} isr_args_t;
+
+extern swmem_fill_t swmem_fill_handle;
+
+DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, sw_mem_isr, args){
+  printf("isr 0\n");
+  isr_args_t *isr_args = (isr_args_t *)args; 
+
+  swmem_fill_buffer_t buf; // 8 words
+
+  fill_slot_t address = swmem_fill_in_address(swmem_fill_handle);
+  const size_t fill_buff_words = sizeof(buf)/sizeof(size_t);
+  const uint32_t offset_addr = (uint32_t)address - SW_MEM_BASE_ADDR;
+
+  unsigned *read_buffer_pointer;
+  sdram_read_c(isr_args->c_server, isr_args->sdram_state, offset_addr, fill_buff_words, (unsigned *)buf);
+  sdram_complete_c(isr_args->c_server, isr_args->sdram_state, &read_buffer_pointer);
+  
+  swmem_fill_populate_from_buffer(swmem_fill_handle, address, (const uint32_t *)read_buffer_pointer);
+
+}
+
+DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_permitted, chanend_t c_server){
 
   s_sdram_state sdram_state;
   sdram_init_state_c(c_server, &sdram_state);
+
+
+  isr_args_t isr_args = { .c_server = c_server, 
+                      .sdram_state = &sdram_state };
+
+
+  swmem_setup();
+  enable_sw_mem_interrupt(INTERRUPT_CALLBACK(sw_mem_isr), &isr_args);
+  // swmem_teardown();
+
+  volatile int * ptr = (int *)SW_MEM_BASE_ADDR;
+  
+  unsigned read_buffer[BUF_WORDS];
+  unsigned write_buffer[BUF_WORDS];
+  unsigned * read_buffer_pointer = read_buffer;
+  unsigned * write_buffer_pointer = write_buffer;
+
+
 
   printf("Starting SDRAM full memory test...\n");
   printf("SDRAM size: %u words (%u MB)\n", SDRAM_SIZE_WORDS, (SDRAM_SIZE_WORDS * 4) / (1024 * 1024));
@@ -38,7 +81,10 @@ void application(chanend_t c_server) {
     }
   }
   printf("  Write complete.\n");
-  
+
+  printf("loading swmem: 0x%X\n", ptr[0]);
+
+
   // Verify entire SDRAM
   printf("Verifying 0xDEADBEEF pattern...\n");
   for(unsigned block = 0; block < total_blocks; block++){
@@ -85,6 +131,9 @@ void application(chanend_t c_server) {
     }
   }
   printf("  Write complete.\n");
+
+  printf("loading swmem: 0x%X\n", ptr[8]);
+
   
   // Verify entire SDRAM with address-based pattern
   printf("Verifying address-based pattern...\n");
@@ -141,4 +190,9 @@ void application(chanend_t c_server) {
   printf("Tested %u words (%u MB)\n", SDRAM_SIZE_WORDS, (SDRAM_SIZE_WORDS * 4) / (1024 * 1024));
   printf("========================================\n");
   _Exit(0);
+}
+
+
+void application(chanend_t c_server) {
+    INTERRUPT_PERMITTED(application_isr_permitted)(c_server);
 }

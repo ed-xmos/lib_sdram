@@ -14,6 +14,7 @@ set(APP_COMPILER_FLAGS    -mcmodel=large
                           -report
                           -lquadflash
                           -g
+                          -DLIBXCORE_KSTACK_WORDS=8
                           )
 
 set(APP_INCLUDES          api src)
