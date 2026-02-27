@@ -17,6 +17,7 @@
 // 256Mb SDRAM = 32MB = 8,388,608 words (8M words)
 #define SDRAM_SIZE_WORDS (8 * 1024 * 1024)  // 0x800000 words
 #define BUF_WORDS (1024)  // 1KB buffer for transfers
+#define RANDOM_TEST_OPS SDRAM_SIZE_WORDS
 
 typedef struct {
   port_t dq_ah;
@@ -122,6 +123,26 @@ static void run_test_stage_2(volatile uint32_t *ptr,
                address + i, expected, read_buffer[i]);
         _Exit(1);
       }
+    }
+  }
+}
+
+static void run_test_stage_3(volatile uint32_t *ptr,
+                             unsigned operation_count) {
+  uint32_t state = 0xA5A5A5A5u;
+
+  for(unsigned i = 0; i < operation_count; i++) {
+    state = state * 1664525u + 1013904223u;
+    unsigned address = state % SDRAM_SIZE_WORDS;
+    uint32_t value = state ^ (0x9E3779B9u * (i + 1u));
+
+    ptr[address] = value;
+    uint32_t observed = ptr[address];
+
+    if(observed != value) {
+      printf("SDRAM PTR TEST FAIL at random address 0x%x: expected 0x%08x, got 0x%08x\n",
+             address, value, observed);
+      _Exit(1);
     }
   }
 }
@@ -250,6 +271,7 @@ DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_
   unsigned total_blocks = SDRAM_SIZE_WORDS / BUF_WORDS;
   const uint64_t stage_1_bytes = (uint64_t)SDRAM_SIZE_WORDS * sizeof(uint32_t) * 2;
   const uint64_t stage_2_bytes = (uint64_t)SDRAM_SIZE_WORDS * sizeof(uint32_t) * 2;
+  const uint64_t stage_3_bytes = (uint64_t)RANDOM_TEST_OPS * sizeof(uint32_t) * 2;
   uint32_t t0;
   uint32_t t1;
 
@@ -265,6 +287,11 @@ DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_
   run_test_stage_2(ptr, total_blocks, write_buffer, read_buffer);
   t1 = get_reference_time();
   print_test_bandwidth("PTR Test 2 (pointer write address-based pattern to full SDRAM, then pointer read/verify full SDRAM)", t0, t1, stage_2_bytes);
+
+  t0 = get_reference_time();
+  run_test_stage_3(ptr, RANDOM_TEST_OPS);
+  t1 = get_reference_time();
+  print_test_bandwidth("PTR Test 3 (random word write + immediate read/verify)", t0, t1, stage_3_bytes);
 
   printf("\n========================================\n");
   printf("ALL SDRAM POINTER TESTS PASSED!\n");
