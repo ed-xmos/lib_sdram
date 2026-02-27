@@ -12,6 +12,7 @@
 #define SW_MEM_BASE_ADDR      0x40000000
 
 #define ROW_REFRESH_TICKS     4096
+#define MINIMUM_REFRESH_COUNT 1
 
 // 256Mb SDRAM = 32MB = 8,388,608 words (8M words)
 #define SDRAM_SIZE_WORDS (8 * 1024 * 1024)  // 0x800000 words
@@ -52,38 +53,6 @@ static void print_test_bandwidth(const char *label,
   printf("%s bandwidth: %.2f MB/s (%.3f ms)\n", label, mbytes_per_sec, elapsed_ms);
 }
 
-static inline unsigned *sdram_api_read_words(chanend_t c_server,
-                                             s_sdram_state *sdram_state,
-                                             unsigned address,
-                                             unsigned words,
-                                             unsigned *buffer) {
-  unsigned *completed_buffer;
-  sdram_read_c(c_server, sdram_state, address, words, buffer);
-  sdram_complete_c(c_server, sdram_state, &completed_buffer);
-  return completed_buffer;
-}
-
-static inline unsigned *sdram_api_write_words(chanend_t c_server,
-                                              s_sdram_state *sdram_state,
-                                              unsigned address,
-                                              unsigned words,
-                                              unsigned *buffer) {
-  unsigned *completed_buffer;
-  sdram_write_c(c_server, sdram_state, address, words, buffer);
-  sdram_complete_c(c_server, sdram_state, &completed_buffer);
-  return completed_buffer;
-}
-
-static inline void sdram_ptr_write_word(volatile uint32_t *ptr,
-                                        unsigned address,
-                                        uint32_t value) {
-  ptr[address] = value;
-}
-
-static inline uint32_t sdram_ptr_read_word(volatile uint32_t *ptr,
-                                           unsigned address) {
-  return ptr[address];
-}
 
 static void run_test_stage_1(volatile uint32_t *ptr,
                              unsigned total_blocks,
@@ -96,7 +65,7 @@ static void run_test_stage_1(volatile uint32_t *ptr,
   for(unsigned block = 0; block < total_blocks; block++) {
     unsigned address = block * BUF_WORDS;
     for(unsigned i = 0; i < BUF_WORDS; i++) {
-      sdram_ptr_write_word(ptr, address + i, (uint32_t)write_buffer[i]);
+      ptr[address + i] = (uint32_t)write_buffer[i];
     }
   }
   for(unsigned block = 0; block < total_blocks; block++) {
@@ -107,7 +76,7 @@ static void run_test_stage_1(volatile uint32_t *ptr,
     }
 
     for(unsigned i = 0; i < BUF_WORDS; i++) {
-      read_buffer[i] = (unsigned)sdram_ptr_read_word(ptr, address + i);
+      read_buffer[i] = (unsigned)ptr[address + i];
     }
 
     for(unsigned i = 0; i < BUF_WORDS; i++) {
@@ -132,7 +101,7 @@ static void run_test_stage_2(volatile uint32_t *ptr,
     }
 
     for(unsigned i = 0; i < BUF_WORDS; i++) {
-      sdram_ptr_write_word(ptr, address + i, (uint32_t)write_buffer[i]);
+      ptr[address + i] = (uint32_t)write_buffer[i];
     }
   }
   for(unsigned block = 0; block < total_blocks; block++) {
@@ -143,7 +112,7 @@ static void run_test_stage_2(volatile uint32_t *ptr,
     }
 
     for(unsigned i = 0; i < BUF_WORDS; i++) {
-      read_buffer[i] = (unsigned)sdram_ptr_read_word(ptr, address + i);
+      read_buffer[i] = (unsigned)ptr[address + i];
     }
 
     for(unsigned i = 0; i < BUF_WORDS; i++) {
@@ -222,13 +191,13 @@ DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, sw_mem_evict_isr, args)
 DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, refresh_isr, args){
   static int count = 0;
   if(++count == 8192){
-    printf("isr refresh\n");
+    // printf("isr refresh\n");
     count = 0;
   }
   isr_args_t *isr_args = (isr_args_t *)args; 
   isr_args->refresh_trigger += ROW_REFRESH_TICKS;
   hwtimer_set_trigger_time(isr_args->refresh_timer, isr_args->refresh_trigger);
-  refresh_c(isr_args->sdram_app_config->refresh_cycles,
+  refresh_c(MINIMUM_REFRESH_COUNT,
             isr_args->sdram_app_config->cas,
             isr_args->sdram_app_config->ras);
 
