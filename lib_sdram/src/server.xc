@@ -10,7 +10,7 @@
 
 #define MINIMUM_REFRESH_COUNT 8
 
-static void refresh(unsigned ncycles,
+static inline void refresh(unsigned ncycles,
         out buffered port:32 cas,
         out buffered port:32 ras){
     unsigned t;
@@ -25,7 +25,17 @@ static void refresh(unsigned ncycles,
     }
 }
 
-static unsigned sdram_init(
+void refresh_c(unsigned ncycles,
+        unsigned cas,
+        unsigned ras) {
+  unsafe {
+    refresh(ncycles,
+            (out buffered port:32)cas,
+            (out buffered port:32)ras);
+  }
+}
+
+unsigned sdram_init(
         out buffered port:32 dq_ah,
         out buffered port:32 cas,
         out buffered port:32 ras,
@@ -201,6 +211,29 @@ static unsigned sdram_init(
 
 }
 
+unsigned sdram_init_c(
+  unsigned dq_ah,
+  unsigned cas,
+  unsigned ras,
+  unsigned we,
+  unsigned clk,
+  unsigned cb,
+        unsigned cas_latency,
+  const unsigned clock_divider
+) {
+  unsafe{
+    return sdram_init((out buffered port:32)dq_ah,
+          (out buffered port:32)cas,
+          (out buffered port:32)ras,
+          (out buffered port:8)we,
+          (out port)clk,
+          (clock)cb,
+          cas_latency,
+          // clock_divider);
+          4); // This has to be a const..
+  }
+}
+
 typedef struct {
   unsigned dq_ah;
   unsigned cas;
@@ -231,7 +264,7 @@ static inline void write_impl(unsigned row, unsigned col, unsigned bank,
         out buffered port:32 cas,
         out buffered port:32 ras,
         out buffered port:8 we,
-        const static unsigned row_words) {
+        const unsigned row_words) {
 
     //Work out first and second 16b commands (lower word first) -  ACT followed by WRITE (no precharge)
     unsigned rowcol = row | (bank<<BANK_SHIFT) | bank<<(BANK_SHIFT+16) |  (col << 16);
@@ -260,7 +293,7 @@ static inline void read_impl(unsigned row, unsigned col, unsigned bank,
         out buffered port:32 cas,
         out buffered port:32 ras,
         out buffered port:8 we,
-        const static unsigned row_words,
+        const unsigned row_words,
         unsigned cas_latency) {
 
     //Work out first and second 16b commands (lower word first) -  ACT followed by READ (no precharge)
@@ -282,13 +315,63 @@ static inline void read_impl(unsigned row, unsigned col, unsigned bank,
     }
 }
 
+void write_impl_c(unsigned row,
+                  unsigned col,
+                  unsigned bank,
+                  unsigned *buffer,
+                  unsigned word_count,
+                  unsigned dq_ah,
+                  unsigned cas,
+                  unsigned ras,
+                  unsigned we,
+                  unsigned row_words) {
+  unsafe {
+    write_impl(row,
+               col,
+               bank,
+               buffer,
+               word_count,
+               (out buffered port:32)dq_ah,
+               (out buffered port:32)cas,
+               (out buffered port:32)ras,
+               (out buffered port:8)we,
+               row_words);
+  }
+}
+
+void read_impl_c(unsigned row,
+                 unsigned col,
+                 unsigned bank,
+                 unsigned *buffer,
+                 unsigned word_count,
+                 unsigned dq_ah,
+                 unsigned cas,
+                 unsigned ras,
+                 unsigned we,
+                 unsigned row_words,
+                 unsigned cas_latency) {
+  unsafe {
+    read_impl(row,
+              col,
+              bank,
+              buffer,
+              word_count,
+              (out buffered port:32)dq_ah,
+              (out buffered port:32)cas,
+              (out buffered port:32)ras,
+              (out buffered port:8)we,
+              row_words,
+              cas_latency);
+  }
+}
+
 static void read(unsigned start_row, unsigned start_col,
     unsigned bank, unsigned *  buffer, unsigned word_count,
     out buffered port:32 dq_ah,
     out buffered port:32 cas,
     out buffered port:32 ras,
     out buffered port:8 we,
-    const static unsigned row_words,
+  const unsigned row_words,
     unsigned cas_latency,
     const static unsigned col_address_bits,
     const static unsigned row_address_bits,
@@ -326,7 +409,7 @@ static void write(unsigned start_row, unsigned start_col,
     out buffered port:32 cas,
     out buffered port:32 ras,
     out buffered port:8 we,
-    const static unsigned row_words,
+  const unsigned row_words,
     unsigned cas_latency,
     const static unsigned col_address_bits,
     const static unsigned row_address_bits,
@@ -360,16 +443,16 @@ static void write(unsigned start_row, unsigned start_col,
 }
 
 //TODO use the 16 bit ness to do the below correctly
-static unsigned addr_to_col(unsigned address, const static unsigned  row_words){
+unsigned addr_to_col(unsigned address, const unsigned  row_words){
     return (address & (row_words-1))<<1;
 }
-static unsigned addr_to_row(unsigned address, const static unsigned col_address_bits, const static unsigned row_address_bits){
+unsigned addr_to_row(unsigned address, const unsigned col_address_bits, const unsigned row_address_bits){
     return (address>>(col_address_bits-1)) & ((1<<row_address_bits)-1);
 }
-static unsigned addr_to_bank(unsigned address,
-        const static unsigned col_address_bits,
-        const static unsigned row_address_bits,
-        const static unsigned bank_address_bits){
+unsigned addr_to_bank(unsigned address,
+        const unsigned col_address_bits,
+        const unsigned row_address_bits,
+        const unsigned bank_address_bits){
     return (address>>((col_address_bits-1)+ row_address_bits)) & ((1<<bank_address_bits)-1);
 }
 static int handle_command(e_command cmd_type, sdram_cmd &cmd,
@@ -377,7 +460,7 @@ static int handle_command(e_command cmd_type, sdram_cmd &cmd,
         out buffered port:32 cas,
         out buffered port:32 ras,
         out buffered port:8 we,
-        const static unsigned row_words,
+        const unsigned row_words,
         unsigned cas_latency,
         const static unsigned col_address_bits,
         const static unsigned row_address_bits,
@@ -421,7 +504,7 @@ void sdram_server(streaming chanend c_client[client_count],
         out port clk,
         clock cb,
         unsigned cas_latency,
-        const static unsigned row_words,
+        const unsigned row_words,
         const static unsigned col_bits,
         const static unsigned col_address_bits,
         const static unsigned row_address_bits,

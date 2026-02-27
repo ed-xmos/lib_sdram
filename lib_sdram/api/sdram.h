@@ -115,6 +115,7 @@ int sdram_read    (streaming chanend c_sdram_server, s_sdram_state &state, unsig
 void sdram_shutdown(streaming chanend c_sdram_server);
 
 #else
+
 #include <xcore/channel_streaming.h>
 #include <xcore/port.h>
 #include <xcore/clock.h>
@@ -141,6 +142,43 @@ void sdram_complete_c(chanend_t c_sdram_server, s_sdram_state *state, unsigned *
 int sdram_write_c   (chanend_t c_sdram_server, s_sdram_state *state, unsigned address, unsigned word_count, unsigned * buffer);
 int sdram_read_c    (chanend_t c_sdram_server, s_sdram_state *state, unsigned address, unsigned word_count, unsigned * buffer);
 void sdram_shutdown_c(chanend_t c_sdram_server);
+unsigned sdram_init_c(unsigned dq_ah,
+        unsigned cas,
+        unsigned ras,
+        unsigned we,
+        unsigned clk,
+        unsigned cb,
+        unsigned cas_latency,
+        const unsigned clock_divider);
+void refresh_c(unsigned ncycles,
+        unsigned cas,
+        unsigned ras);
+void write_impl_c(unsigned row,
+        unsigned col,
+        unsigned bank,
+        unsigned *buffer,
+        unsigned word_count,
+        unsigned dq_ah,
+        unsigned cas,
+        unsigned ras,
+        unsigned we,
+        unsigned row_words);
+void read_impl_c(unsigned row,
+        unsigned col,
+        unsigned bank,
+        unsigned *buffer,
+        unsigned word_count,
+        unsigned dq_ah,
+        unsigned cas,
+        unsigned ras,
+        unsigned we,
+        unsigned row_words,
+        unsigned cas_latency);
+
+unsigned addr_to_col(unsigned address, const unsigned  row_words);
+unsigned addr_to_row(unsigned address, const unsigned col_address_bits, const unsigned row_address_bits);
+unsigned addr_to_bank(unsigned address, const unsigned col_address_bits, const unsigned row_address_bits, const unsigned bank_address_bits);
+
 #endif //__XC__
 
 #endif /* SDRAM_H_ */
