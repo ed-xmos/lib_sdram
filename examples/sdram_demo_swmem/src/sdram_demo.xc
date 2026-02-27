@@ -7,8 +7,8 @@
 
 //If using 256Mb slice, then define USE_256Mb below, otherwise leave commented out
 
-#define USE_256Mb   1 //Else will assume 64Mb
-
+#define USE_256Mb       1 //Else will assume 64Mb
+#define SDRAM_CLK_DIV   4 //Note clock div 4 gives (500/ (4*2)) = 62.5MHz
 void application(streaming chanend c_server);
 
 //Use port mapping according to slicekit used
@@ -33,11 +33,10 @@ int main() {
               sdram_clk,
               sdram_cb,
 #if USE_256Mb
-              2, 256, 16, 9, 13, 2, 64, 8192, 4); //IS45S16160D 256Mb option or similar
+              2, 256, 16, 9, 13, 2, 64, 8192, SDRAM_CLK_DIV); //IS45S16160D 256Mb option or similar
 #else
-              2, 128, 16, 8, 12, 2, 64, 4096, 4); //Uses IS42S16400D 64Mb part supplied on SDRAM slice
+              2, 128, 16, 8, 12, 2, 64, 4096, SDRAM_CLK_DIV); //Uses IS42S16400D 64Mb part supplied on SDRAM slice
 #endif
-                                                  //Note clock div 4 gives (500/ (4*2)) = 62.5MHz
 
     on tile[SERVER_TILE]: application(c_sdram[0]);
     // on tile[SERVER_TILE]: par(int i=0;i<6;i++) while(1); //Consume the remaining MHz
