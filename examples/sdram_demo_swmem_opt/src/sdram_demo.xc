@@ -4,12 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "sdram.h"
+#include "app.h"
 
 //If using 256Mb slice, then define USE_256Mb below, otherwise leave commented out
 
 #define USE_256Mb       1 //Else will assume 64Mb
 #define SDRAM_CLK_DIV   4 //Note clock div 4 gives (500/ (4*2)) = 62.5MHz
-void application(streaming chanend c_server);
+
 
 //Use port mapping according to slicekit used
 
@@ -23,9 +24,8 @@ on tile[SERVER_TILE] : out port               sdram_clk                   = XS1_
 on tile[SERVER_TILE] : clock                  sdram_cb                    = XS1_CLKBLK_2;
 
 int main() {
-  streaming chan c_sdram[1];
   par {
-      on tile[SERVER_TILE]:sdram_server(c_sdram, 1,
+      on tile[SERVER_TILE]:application(
               sdram_dq_ah,
               sdram_cas,
               sdram_ras,
@@ -38,8 +38,6 @@ int main() {
               2, 128, 16, 8, 12, 2, 64, 4096, SDRAM_CLK_DIV); //Uses IS42S16400D 64Mb part supplied on SDRAM slice
 #endif
 
-    on tile[SERVER_TILE]: application(c_sdram[0]);
-    // on tile[SERVER_TILE]: par(int i=0;i<6;i++) while(1); //Consume the remaining MHz
   }
   return 0;
 }

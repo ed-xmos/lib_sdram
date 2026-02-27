@@ -17,6 +17,24 @@
 #define SDRAM_SIZE_WORDS (8 * 1024 * 1024)  // 0x800000 words
 #define BUF_WORDS (1024)  // 1KB buffer for transfers
 
+typedef struct {
+  port_t dq_ah;
+  port_t cas;
+  port_t ras;
+  port_t we;
+  port_t clk;
+  xclock_t cb;
+  unsigned cas_latency;
+  const unsigned row_words;
+  const unsigned col_bits;
+  const unsigned col_address_bits;
+  const unsigned row_address_bits;
+  const unsigned bank_address_bits;
+  const unsigned refresh_ms;
+  const unsigned refresh_cycles;
+  const unsigned clock_divider;
+} sdram_app_config_t;
+
 extern uint32_t get_reference_time(void);
 
 static void print_test_bandwidth(const char *label,
@@ -140,8 +158,8 @@ static void run_test_stage_2(volatile uint32_t *ptr,
 }
 
 typedef struct {
-  chanend_t c_server;
-  s_sdram_state *sdram_state;
+  sdram_app_config_t *sdram_app_config;
+  unsigned adjusted_cas_latency;
   uint32_t refresh_trigger;
   hwtimer_t refresh_timer;
 } isr_args_t;
@@ -158,13 +176,19 @@ DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, sw_mem_fill_isr, args){
   fill_slot_t swmem_byte_address = swmem_fill_in_address(swmem_fill_handle);
   const uint32_t sdram_word_address = ((uint32_t)swmem_byte_address - SW_MEM_BASE_ADDR) / sizeof(uint32_t);
 
-  unsigned *read_buffer_pointer = sdram_api_read_words(isr_args->c_server,
-                                                       isr_args->sdram_state,
-                                                       sdram_word_address,
-                                                       SWMEM_FILL_SIZE_WORDS,
-                                                       (unsigned *)buf);
+  read_impl_c(addr_to_row(sdram_word_address, isr_args->sdram_app_config->col_address_bits, isr_args->sdram_app_config->row_address_bits),
+              addr_to_col(sdram_word_address, isr_args->sdram_app_config->row_words),
+              addr_to_bank(sdram_word_address, isr_args->sdram_app_config->col_address_bits, isr_args->sdram_app_config->row_address_bits, isr_args->sdram_app_config->bank_address_bits),
+              (unsigned *)buf,
+              SWMEM_FILL_SIZE_WORDS,
+              isr_args->sdram_app_config->dq_ah,
+              isr_args->sdram_app_config->cas,
+              isr_args->sdram_app_config->ras,
+              isr_args->sdram_app_config->we,
+              isr_args->sdram_app_config->row_words,
+              isr_args->adjusted_cas_latency);
   
-  swmem_fill_populate_from_buffer(swmem_fill_handle, swmem_byte_address, (const uint32_t *)read_buffer_pointer);
+  swmem_fill_populate_from_buffer(swmem_fill_handle, swmem_byte_address, (const uint32_t *)buf);
 
 }
 
@@ -181,11 +205,18 @@ DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, sw_mem_evict_isr, args)
   if(dirty_mask != 0xffffffff) printf("Evict slot: %p, dirty mask: 0x%08lX\n", swmem_byte_address, dirty_mask);
 
   unsigned sdram_word_address = ((uint32_t)swmem_byte_address - SW_MEM_BASE_ADDR) / sizeof(uint32_t);
-  (void)sdram_api_write_words(isr_args->c_server,
-                              isr_args->sdram_state,
-                              sdram_word_address,
-                              SWMEM_EVICT_SIZE_WORDS,
-                              (unsigned *)evict_buff);
+
+  write_impl_c(addr_to_row(sdram_word_address, isr_args->sdram_app_config->col_address_bits, isr_args->sdram_app_config->row_address_bits),
+               addr_to_col(sdram_word_address, isr_args->sdram_app_config->row_words),
+               addr_to_bank(sdram_word_address, isr_args->sdram_app_config->col_address_bits, isr_args->sdram_app_config->row_address_bits, isr_args->sdram_app_config->bank_address_bits),
+               (unsigned *)evict_buff,
+               SWMEM_EVICT_SIZE_WORDS,
+               isr_args->sdram_app_config->dq_ah,
+               isr_args->sdram_app_config->cas,
+               isr_args->sdram_app_config->ras,
+               isr_args->sdram_app_config->we,
+               isr_args->sdram_app_config->row_words);
+
 }
 
 DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, refresh_isr, args){
@@ -197,19 +228,30 @@ DEFINE_INTERRUPT_CALLBACK(SDRAM_INTERRUPTABLE_FUNCTIONS, refresh_isr, args){
   isr_args_t *isr_args = (isr_args_t *)args; 
   isr_args->refresh_trigger += ROW_REFRESH_TICKS;
   hwtimer_set_trigger_time(isr_args->refresh_timer, isr_args->refresh_trigger);
-  // sdram_refresh(isr_args->c_server, isr_args->sdram_state);
+  refresh_c(isr_args->sdram_app_config->refresh_cycles,
+            isr_args->sdram_app_config->cas,
+            isr_args->sdram_app_config->ras);
 
 }
 
-DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_permitted, chanend_t c_server){
-
-  s_sdram_state sdram_state;
-  sdram_init_state_c(c_server, &sdram_state);
 
 
+DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_permitted, sdram_app_config_t *sdram_app_config)   {
 
-  isr_args_t isr_args = { .c_server = c_server, 
-                      .sdram_state = &sdram_state,
+  unsigned adjusted_cas_latency = sdram_init_c(
+                                            sdram_app_config->dq_ah,
+                                            sdram_app_config->cas,
+                                            sdram_app_config->ras,
+                                            sdram_app_config->we,
+                                            sdram_app_config->clk,
+                                            sdram_app_config->cb,
+                                            sdram_app_config->cas_latency,
+                                            sdram_app_config->clock_divider);
+
+
+  isr_args_t isr_args = {
+                      .sdram_app_config = sdram_app_config,
+                      .adjusted_cas_latency = adjusted_cas_latency,
                       .refresh_trigger = get_reference_time(), // All timers are same physical counter so OK
                       .refresh_timer = hwtimer_alloc()
                     };
@@ -263,6 +305,40 @@ DEFINE_INTERRUPT_PERMITTED(SDRAM_INTERRUPTABLE_FUNCTIONS, void, application_isr_
 }
 
 
-void application(chanend_t c_server) {
-    INTERRUPT_PERMITTED(application_isr_permitted)(c_server);
+void application(
+        port_t dq_ah,
+        port_t cas,
+        port_t ras,
+        port_t we,
+        port_t clk,
+        xclock_t cb,
+        unsigned cas_latency,
+        const unsigned row_words,
+        const unsigned col_bits,
+        const unsigned col_address_bits,
+        const unsigned row_address_bits,
+        const unsigned bank_address_bits,
+        const unsigned refresh_ms,
+        const unsigned refresh_cycles,
+        const unsigned clock_divider) {
+
+    sdram_app_config_t sdram_app_config = {
+        .dq_ah = dq_ah,
+        .cas = cas,
+        .ras = ras,
+        .we = we,
+        .clk = clk,
+        .cb = cb,
+        .cas_latency = cas_latency,
+        .row_words = row_words,
+        .col_bits = col_bits,
+        .col_address_bits = col_address_bits,
+        .row_address_bits = row_address_bits,
+        .bank_address_bits = bank_address_bits,
+        .refresh_ms = refresh_ms,
+        .refresh_cycles = refresh_cycles,
+        .clock_divider = clock_divider
+    };
+    
+    INTERRUPT_PERMITTED(application_isr_permitted)(&sdram_app_config);
 }
